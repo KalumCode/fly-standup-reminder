@@ -12,7 +12,7 @@ public static class ScheduleCalculator
         return tod >= cfg.LunchStart.ToTimeSpan() && tod < cfg.LunchEnd.ToTimeSpan();
     }
 
-    private static DateTime DeferIfInLunch(DateTime candidate, ReminderConfig cfg) =>
+    public static DateTime DeferIfInLunch(DateTime candidate, ReminderConfig cfg) =>
         IsInLunch(candidate, cfg)
             ? candidate.Date.Add(cfg.LunchEnd.ToTimeSpan()).AddMinutes(cfg.IntervalMinutes)
             : candidate;
