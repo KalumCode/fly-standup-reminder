@@ -38,4 +38,4 @@ dotnet test          # xUnit 单元测试（配置/时刻计算/日志/注册表
 dotnet publish src/FlyStandupReminder -c Release -o publish
 ```
 
-技术方案见 daily-work-misc 仓库 `docs/桌面提醒/技术方案.md`。
+技术方案与需求文档见本仓库 `docs/` 目录（`技术方案.md`、`需求文档.md`）。
