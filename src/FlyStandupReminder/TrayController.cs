@@ -51,8 +51,16 @@ public sealed class TrayController : ApplicationContext
         _tick = new System.Windows.Forms.Timer { Interval = 1000 };
         _tick.Tick += (_, _) =>
         {
-            _engine.Tick();
-            RefreshTooltip();
+            try
+            {
+                _engine.Tick();
+                RefreshTooltip();
+            }
+            catch (Exception ex)
+            {
+                // 常驻工具：单次异常不得终止进程
+                _logger.Log($"Tick 异常：{ex.Message}");
+            }
         };
         _tick.Start();
 
@@ -103,11 +111,17 @@ public sealed class TrayController : ApplicationContext
         if (_engine.Phase == ReminderPhase.Paused)
         {
             _engine.Resume();
+            _form?.ResumeCountdown();
             _logger.Log("恢复计时");
         }
         else
         {
+            var wasStanding = _engine.Phase == ReminderPhase.Standing;
             _engine.Pause();
+            if (wasStanding)
+            {
+                _form?.PauseCountdown();
+            }
             _logger.Log("暂停计时");
         }
         _pauseItem.Text = _engine.Phase == ReminderPhase.Paused ? "恢复" : "暂停";

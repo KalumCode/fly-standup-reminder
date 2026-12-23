@@ -24,7 +24,16 @@ public class StartupRegistryTests : IDisposable
         StartupRegistry.Enable(@"C:\Apps\FlyStandupReminder.exe");
         Assert.True(StartupRegistry.IsEnabled());
         using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath);
-        Assert.Equal(@"C:\Apps\FlyStandupReminder.exe", key?.GetValue("FlyStandupReminder"));
+        Assert.Equal("\"C:\\Apps\\FlyStandupReminder.exe\"", key?.GetValue("FlyStandupReminder"));
+    }
+
+    [Fact]
+    public void Enable_路径含空格_写入带引号值()
+    {
+        StartupRegistry.Enable(@"C:\My Tools\FlyStandupReminder.exe");
+        Assert.True(StartupRegistry.IsEnabled());
+        using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath);
+        Assert.Equal("\"C:\\My Tools\\FlyStandupReminder.exe\"", key?.GetValue("FlyStandupReminder"));
     }
 
     [Fact]
@@ -34,7 +43,7 @@ public class StartupRegistryTests : IDisposable
         StartupRegistry.Enable(@"C:\B.exe");
         Assert.True(StartupRegistry.IsEnabled());
         using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath);
-        Assert.Equal(@"C:\B.exe", key?.GetValue("FlyStandupReminder"));
+        Assert.Equal("\"C:\\B.exe\"", key?.GetValue("FlyStandupReminder"));
     }
 
     [Fact]

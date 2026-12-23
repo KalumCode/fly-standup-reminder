@@ -86,6 +86,12 @@ public sealed class StandupForm : Form
     private static string Format(TimeSpan t) =>
         $"{(int)t.TotalMinutes:D2}:{t.Seconds:D2}";
 
+    /// <summary>暂停站立倒计时（与引擎暂停联动，防止僵尸站立态）。</summary>
+    public void PauseCountdown() => _timer.Stop();
+
+    /// <summary>恢复站立倒计时。</summary>
+    public void ResumeCountdown() => _timer.Start();
+
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         base.OnFormClosed(e);
