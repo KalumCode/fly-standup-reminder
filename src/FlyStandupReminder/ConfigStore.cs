@@ -1,3 +1,4 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace FlyStandupReminder;
@@ -24,6 +25,7 @@ public static class ConfigStore
         PropertyNameCaseInsensitive = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
     public static ReminderConfig Load(string path)
@@ -54,7 +56,7 @@ public static class ConfigStore
                     intervalOk ? dto.IntervalMinutes!.Value : ReminderConfig.Default.IntervalMinutes,
                     standOk ? dto.StandMinutes!.Value : ReminderConfig.Default.StandMinutes,
                     dto.SoundEnabled ?? ReminderConfig.Default.SoundEnabled,
-                    messageOk ? dto.Message : ReminderConfig.Default.Message);
+                    messageOk ? dto.Message! : ReminderConfig.Default.Message);
                 LastLoadFellBack =
                     !(lunchStartOk && lunchEndOk && intervalOk && standOk && messageOk);
             }
