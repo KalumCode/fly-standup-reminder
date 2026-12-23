@@ -78,6 +78,11 @@ public sealed class ReminderEngineCore
         {
             CloseStandup(auto: true);
         }
+        else if (Phase == ReminderPhase.Standing && ScheduleCalculator.IsInLunch(now, _cfg))
+        {
+            // 午休到达：强制关闭残留弹窗，顺延到午休结束后再计时
+            CloseStandup(auto: true);
+        }
     }
 
     /// <summary>用户手动关闭弹窗：站立剩余时间不保留，立即进入下轮计时。</summary>

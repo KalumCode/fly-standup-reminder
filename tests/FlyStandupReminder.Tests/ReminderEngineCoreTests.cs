@@ -146,6 +146,22 @@ public class ReminderEngineCoreTests
     }
 
     [Fact]
+    public void 站立期跨入午休_强制关闭并顺延()
+    {
+        var engine = NewEngine();
+        var closed = false;
+        engine.StandupClosed += (_, auto) => closed = auto;
+        engine.Start();              // 08:00 开机 → 08:50 提醒
+        _now = new DateTime(2026, 12, 23, 11, 50, 0);
+        engine.Tick();               // 触发提醒，站立至 12:05
+        _now = new DateTime(2026, 12, 23, 12, 1, 0);  // 站立未结束但已进午休
+        engine.Tick();
+        Assert.True(closed, "午休到达应强制关闭站立期弹窗");
+        Assert.Equal(ReminderPhase.Timing, engine.Phase);
+        Assert.Equal(new DateTime(2026, 12, 23, 14, 50, 0), engine.NextReminderAt);
+    }
+
+    [Fact]
     public void 配置回退_触发ConfigFellBack事件()
     {
         var engine = NewEngine();
