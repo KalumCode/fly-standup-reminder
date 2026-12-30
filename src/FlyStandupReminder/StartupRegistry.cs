@@ -9,6 +9,9 @@ namespace FlyStandupReminder;
 public static class StartupRegistry
 {
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    // 豁免标记：用户手动关闭自启后不再于启动时自动开启，保证菜单开关语义有效
+    private const string AppKeyPath = @"Software\FlyStandupReminder";
+    private const string OptOutValueName = "AutoStartOptOut";
     public const string ValueName = "FlyStandupReminder";
 
     public static bool IsEnabled()
@@ -16,6 +19,26 @@ public static class StartupRegistry
         using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath);
         return key?.GetValue(ValueName) is string path &&
                path.Trim().Trim('"').Length > 0;
+    }
+
+    /// <summary>
+    /// 启动时确保自启开启：无豁免标记且 Run 键缺失或指向旧路径时，
+    /// 写入当前 exe 路径（新版本换目录后自指新版）。返回是否实际写入。
+    /// </summary>
+    public static bool EnsureEnabled(string exePath)
+    {
+        if (IsOptedOut())
+        {
+            return false;
+        }
+        var quoted = $"\"{exePath}\"";
+        using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath);
+        if (Equals(key?.GetValue(ValueName), quoted))
+        {
+            return false;
+        }
+        Enable(exePath);
+        return true;
     }
 
     public static void Enable(string exePath)
@@ -28,11 +51,32 @@ public static class StartupRegistry
         {
             key.SetValue(ValueName, quoted);
         }
+        // 手动开启视为撤销豁免
+        ClearOptOut();
     }
 
     public static void Disable()
     {
         using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: true);
         key?.DeleteValue(ValueName, throwOnMissingValue: false);
+        SetOptOut();
+    }
+
+    private static bool IsOptedOut()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(AppKeyPath);
+        return key?.GetValue(OptOutValueName) is int value && value == 1;
+    }
+
+    private static void SetOptOut()
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(AppKeyPath, writable: true);
+        key.SetValue(OptOutValueName, 1, RegistryValueKind.DWord);
+    }
+
+    private static void ClearOptOut()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(AppKeyPath, writable: true);
+        key?.DeleteValue(OptOutValueName, throwOnMissingValue: false);
     }
 }

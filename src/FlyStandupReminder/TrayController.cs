@@ -28,6 +28,7 @@ public sealed class TrayController : ApplicationContext
         _startupItem.ImageScaling = ToolStripItemImageScaling.None;
         _startupItem.Click += (_, _) => ToggleStartup();
         RefreshStartupItem();
+        EnsureStartupOnLaunch();
 
         _pauseItem.Click += (_, _) => TogglePause();
 
@@ -71,23 +72,29 @@ public sealed class TrayController : ApplicationContext
     {
         var cfg = ConfigStore.Current;
         var form = new StandupForm(cfg, TimeSpan.FromMinutes(cfg.StandMinutes));
-        form.StandupEnded += manual =>
+        form.Acknowledged += () =>
+        {
+            _engine.AcknowledgeStandup(); // 引擎进入站立期，站立结束后自动排下轮提醒
+            _logger.Log("已确认，开始站立倒计时");
+        };
+        form.StandupEnded += restart =>
         {
             _form = null;
-            if (manual)
+            if (restart)
             {
-                _engine.CloseStandupManually();
+                _engine.RestartTiming(); // 「重新开始计时」：视为坐下，跳过站立期
             }
         };
         _form = form;
         form.Show();
-        _logger.Log($"提醒弹出，站立 {cfg.StandMinutes} 分钟");
+        _logger.Log($"提醒弹出，待确认（确认后站立 {cfg.StandMinutes} 分钟）");
     }
 
     private void OnStandupClosed(TimeSpan duration, bool auto)
     {
+        var action = auto ? "站立结束(自动)" : "重新计时(坐下)";
         _logger.Log(
-            $"站立结束({(auto ? "自动" : "手动")} {duration:mm\\:ss})，下轮提醒 {_engine.NextReminderAt:HH:mm}");
+            $"{action}，弹窗历时 {duration:mm\\:ss}，下轮提醒 {_engine.NextReminderAt:HH:mm}");
         if (_form is { IsDisposed: false })
         {
             _form.Close();
@@ -155,6 +162,25 @@ public sealed class TrayController : ApplicationContext
     private void RefreshStartupItem() =>
         _startupItem.Checked = SafeIsStartupEnabled();
 
+    /// <summary>
+    /// 启动时默认开启开机自启（新版本换目录后自动指向新 exe）；
+    /// 用户手动关闭过（豁免标记）则保持关闭。失败仅记日志，不中断启动。
+    /// </summary>
+    private void EnsureStartupOnLaunch()
+    {
+        try
+        {
+            if (StartupRegistry.EnsureEnabled(Application.ExecutablePath))
+            {
+                _logger.Log("已自动注册开机自启");
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.Log($"自动注册开机自启失败：{ex.Message}");
+        }
+    }
+
     private static bool SafeIsStartupEnabled()
     {
         try { return StartupRegistry.IsEnabled(); }
@@ -173,6 +199,7 @@ public sealed class TrayController : ApplicationContext
         _tray.Text = _engine.Phase switch
         {
             ReminderPhase.Paused => "桌面站立提醒：已暂停",
+            ReminderPhase.Reminded => "桌面站立提醒：提醒中，待确认",
             ReminderPhase.Standing => StandingText(),
             _ => $"桌面站立提醒：计时中，下次提醒 {_engine.NextReminderAt:HH:mm}",
         };

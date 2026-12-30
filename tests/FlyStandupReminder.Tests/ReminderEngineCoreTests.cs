@@ -21,7 +21,24 @@ public class ReminderEngineCoreTests
     }
 
     [Fact]
-    public void Tick_到点触发提醒进入站立期()
+    public void 完整周期_下轮从站立结束时刻起算()
+    {
+        _provider = () => ReminderConfig.Default with { IntervalMinutes = 15, StandMinutes = 15 };
+        var engine = NewEngine();
+        engine.Start();               // 09:05 开始计时 → 09:20 提醒
+        _now = new DateTime(2026, 12, 23, 9, 20, 0);
+        engine.Tick();
+        Assert.Equal(ReminderPhase.Reminded, engine.Phase);
+        engine.AcknowledgeStandup();  // 确认，站立至 09:35
+        Assert.Equal(new DateTime(2026, 12, 23, 9, 35, 0), engine.StandEndAt);
+        _now = new DateTime(2026, 12, 23, 9, 35, 0);
+        engine.Tick();                // 站立结束自动关闭
+        Assert.Equal(ReminderPhase.Timing, engine.Phase);
+        Assert.Equal(new DateTime(2026, 12, 23, 9, 50, 0), engine.NextReminderAt); // 09:35+15
+    }
+
+    [Fact]
+    public void Tick_到点触发提醒进入待确认期()
     {
         var engine = NewEngine();
         var reminded = false;
@@ -30,8 +47,37 @@ public class ReminderEngineCoreTests
         _now = new DateTime(2026, 12, 23, 8, 50, 0);
         engine.Tick();
         Assert.True(reminded);
+        Assert.Equal(ReminderPhase.Reminded, engine.Phase);
+        Assert.Null(engine.StandEndAt); // v1.1：确认前站立倒计时不启动
+    }
+
+    [Fact]
+    public void AcknowledgeStandup_确认后开始站立倒计时()
+    {
+        var engine = NewEngine();
+        engine.Start();
+        _now = new DateTime(2026, 12, 23, 8, 50, 0);
+        engine.Tick();               // 弹窗，待确认
+        _now = new DateTime(2026, 12, 23, 8, 52, 0);  // 2 分钟后才点「我知道了」
+        engine.AcknowledgeStandup();
         Assert.Equal(ReminderPhase.Standing, engine.Phase);
-        Assert.Equal(new DateTime(2026, 12, 23, 9, 5, 0), engine.StandEndAt);
+        Assert.Equal(new DateTime(2026, 12, 23, 9, 7, 0), engine.StandEndAt); // 确认时刻+15
+    }
+
+    [Fact]
+    public void 待确认期长时间不确认_不自动关闭()
+    {
+        var engine = NewEngine();
+        var closed = false;
+        engine.StandupClosed += (_, _) => closed = true;
+        engine.Start();
+        _now = new DateTime(2026, 12, 23, 8, 50, 0);
+        engine.Tick();
+        _now = new DateTime(2026, 12, 23, 9, 30, 0);  // 40 分钟未确认
+        engine.Tick();
+        engine.Tick();
+        Assert.False(closed, "未确认则倒计时未启动，不应自动关闭");
+        Assert.Equal(ReminderPhase.Reminded, engine.Phase);
     }
 
     [Fact]
@@ -43,7 +89,8 @@ public class ReminderEngineCoreTests
         engine.StandupClosed += (d, auto) => { closedDuration = d; autoClosed = auto; };
         engine.Start();
         _now = new DateTime(2026, 12, 23, 8, 50, 0);
-        engine.Tick();
+        engine.Tick();               // 弹窗
+        engine.AcknowledgeStandup(); // 确认，站立至 09:05
         _now = new DateTime(2026, 12, 23, 9, 5, 0);
         engine.Tick();
         Assert.True(autoClosed);
@@ -54,7 +101,7 @@ public class ReminderEngineCoreTests
     }
 
     [Fact]
-    public void CloseStandupManually_立即进入下轮且剩余站立不保留()
+    public void RestartTiming_站立期视为坐下立即重新计时()
     {
         var engine = NewEngine();
         var autoClosed = true;
@@ -62,11 +109,27 @@ public class ReminderEngineCoreTests
         engine.Start();
         _now = new DateTime(2026, 12, 23, 8, 50, 0);
         engine.Tick();               // 触发提醒
-        _now = new DateTime(2026, 12, 23, 8, 52, 0);  // 站立 2 分钟后手动关
-        engine.CloseStandupManually();
+        _now = new DateTime(2026, 12, 23, 8, 52, 0);
+        engine.AcknowledgeStandup();
+        _now = new DateTime(2026, 12, 23, 8, 54, 0);  // 站立 2 分钟后点「重新开始计时」
+        engine.RestartTiming();
         Assert.False(autoClosed);
         Assert.Equal(ReminderPhase.Timing, engine.Phase);
-        Assert.Equal(new DateTime(2026, 12, 23, 9, 42, 0), engine.NextReminderAt); // 08:52+50
+        Assert.Null(engine.StandEndAt);
+        Assert.Equal(new DateTime(2026, 12, 23, 9, 44, 0), engine.NextReminderAt); // 08:54+50
+    }
+
+    [Fact]
+    public void RestartTiming_待确认期也可直接重新计时()
+    {
+        var engine = NewEngine();
+        engine.Start();
+        _now = new DateTime(2026, 12, 23, 8, 50, 0);
+        engine.Tick();               // 弹窗，未确认
+        _now = new DateTime(2026, 12, 23, 8, 53, 0);
+        engine.RestartTiming();
+        Assert.Equal(ReminderPhase.Timing, engine.Phase);
+        Assert.Equal(new DateTime(2026, 12, 23, 9, 43, 0), engine.NextReminderAt); // 08:53+50
     }
 
     [Fact]
@@ -76,6 +139,7 @@ public class ReminderEngineCoreTests
         engine.Start();              // 08:00 开机 → 08:50
         _now = new DateTime(2026, 12, 23, 8, 50, 0);
         engine.Tick();
+        engine.AcknowledgeStandup();
         _now = new DateTime(2026, 12, 23, 12, 5, 0);  // 站立期被睡眠拖到 12:05
         engine.Tick();               // 自动关闭，下轮候选 12:55 落午休
         Assert.Equal(new DateTime(2026, 12, 23, 14, 50, 0), engine.NextReminderAt);
@@ -91,7 +155,8 @@ public class ReminderEngineCoreTests
         _now = new DateTime(2026, 12, 23, 9, 30, 0);  // 睡眠唤醒，已错过
         engine.Tick();
         Assert.True(reminded, "错过应立即补弹而非顺延50分钟");
-        Assert.Equal(new DateTime(2026, 12, 23, 9, 45, 0), engine.StandEndAt);
+        Assert.Equal(ReminderPhase.Reminded, engine.Phase);
+        Assert.Null(engine.StandEndAt);
     }
 
     [Fact]
@@ -141,7 +206,8 @@ public class ReminderEngineCoreTests
         var engine = NewEngine();
         engine.Start();              // Start 用默认 50：08:00+50=08:50
         _now = new DateTime(2026, 12, 23, 8, 50, 0);
-        engine.Tick();               // 触发前重读 → 站立 10 分钟
+        engine.Tick();               // 触发前重读
+        engine.AcknowledgeStandup(); // 确认 → 站立 10 分钟
         Assert.Equal(new DateTime(2026, 12, 23, 9, 0, 0), engine.StandEndAt);
     }
 
@@ -153,12 +219,45 @@ public class ReminderEngineCoreTests
         engine.StandupClosed += (_, auto) => closed = auto;
         engine.Start();              // 08:00 开机 → 08:50 提醒
         _now = new DateTime(2026, 12, 23, 11, 50, 0);
-        engine.Tick();               // 触发提醒，站立至 12:05
+        engine.Tick();               // 触发提醒
+        engine.AcknowledgeStandup(); // 站立至 12:05
         _now = new DateTime(2026, 12, 23, 12, 1, 0);  // 站立未结束但已进午休
         engine.Tick();
         Assert.True(closed, "午休到达应强制关闭站立期弹窗");
         Assert.Equal(ReminderPhase.Timing, engine.Phase);
         Assert.Equal(new DateTime(2026, 12, 23, 14, 50, 0), engine.NextReminderAt);
+    }
+
+    [Fact]
+    public void 待确认期跨入午休_强制关闭并顺延()
+    {
+        var engine = NewEngine();
+        var closed = false;
+        engine.StandupClosed += (_, auto) => closed = auto;
+        engine.Start();              // 08:00 开机 → 08:50 提醒
+        _now = new DateTime(2026, 12, 23, 11, 58, 0);
+        engine.Tick();               // 弹窗，用户一直未确认
+        _now = new DateTime(2026, 12, 23, 12, 1, 0);  // 已进午休仍未确认
+        engine.Tick();
+        Assert.True(closed, "午休到达应强制关闭待确认弹窗");
+        Assert.Equal(ReminderPhase.Timing, engine.Phase);
+        Assert.Equal(new DateTime(2026, 12, 23, 14, 50, 0), engine.NextReminderAt);
+    }
+
+    [Fact]
+    public void PauseResume_待确认期无剩余时长需保留()
+    {
+        var engine = NewEngine();
+        engine.Start();
+        _now = new DateTime(2026, 12, 23, 8, 50, 0);
+        engine.Tick();               // 弹窗，待确认
+        engine.Pause();
+        Assert.Equal(ReminderPhase.Paused, engine.Phase);
+        _now = new DateTime(2026, 12, 23, 8, 55, 0);
+        engine.Resume();
+        Assert.Equal(ReminderPhase.Reminded, engine.Phase);
+        Assert.Null(engine.StandEndAt);
+        Assert.Null(engine.NextReminderAt); // 恢复后仍等待确认，无下轮时刻
     }
 
     [Fact]

@@ -4,6 +4,8 @@ public enum ReminderPhase
 {
     /// <summary>计时中（距下次提醒倒计时）。</summary>
     Timing,
+    /// <summary>提醒已弹、待确认（点「我知道了」后才进入站立期，v1.1）。</summary>
+    Reminded,
     /// <summary>站立中（弹窗展示站立倒计时）。</summary>
     Standing,
     /// <summary>已暂停（托盘菜单触发）。</summary>
@@ -12,7 +14,7 @@ public enum ReminderPhase
 
 /// <summary>
 /// 提醒节奏状态机（纯逻辑，时钟注入可单测）：
-/// 计时 50 分钟 → 弹窗 → 站立 15 分钟 → 重新计时；午休窗口停摆；唤醒错过立即补弹。
+/// 计时 50 分钟 → 弹窗待确认 → 确认后站立 15 分钟 → 重新计时；午休窗口停摆；唤醒错过立即补弹。
 /// </summary>
 public sealed class ReminderEngineCore
 {
@@ -69,10 +71,16 @@ public sealed class ReminderEngineCore
             {
                 RereadConfig(); // 每轮触发前重读配置
                 _remindAt = now;
-                StandEndAt = now.AddMinutes(_cfg.StandMinutes);
-                Phase = ReminderPhase.Standing;
+                StandEndAt = null;      // v1.1：确认后才开始站立倒计时
+                NextReminderAt = null;
+                Phase = ReminderPhase.Reminded;
                 RemindDue?.Invoke();
             }
+        }
+        else if (Phase == ReminderPhase.Reminded && ScheduleCalculator.IsInLunch(now, _cfg))
+        {
+            // 午休到达仍未确认：强制关闭弹窗，顺延到午休结束后再计时
+            CloseStandup(auto: true);
         }
         else if (Phase == ReminderPhase.Standing && StandEndAt is { } end && now >= end)
         {
@@ -85,10 +93,21 @@ public sealed class ReminderEngineCore
         }
     }
 
-    /// <summary>用户手动关闭弹窗：站立剩余时间不保留，立即进入下轮计时。</summary>
-    public void CloseStandupManually()
+    /// <summary>用户点「我知道了」：开始站立倒计时（v1.1）。</summary>
+    public void AcknowledgeStandup()
     {
-        if (Phase == ReminderPhase.Standing) CloseStandup(auto: false);
+        if (Phase != ReminderPhase.Reminded) return;
+        StandEndAt = _clock().AddMinutes(_cfg.StandMinutes);
+        Phase = ReminderPhase.Standing;
+    }
+
+    /// <summary>用户点「重新开始计时」：视为坐下，跳过站立期立即进入下轮计时（v1.1）。</summary>
+    public void RestartTiming()
+    {
+        if (Phase is ReminderPhase.Reminded or ReminderPhase.Standing)
+        {
+            CloseStandup(auto: false);
+        }
     }
 
     public void Pause()
@@ -102,6 +121,10 @@ public sealed class ReminderEngineCore
         {
             _pausedFrom = ReminderPhase.Standing;
             _pauseRemaining = end - _clock();
+        }
+        else if (Phase == ReminderPhase.Reminded)
+        {
+            _pausedFrom = ReminderPhase.Reminded; // 待确认期无剩余时长需保留
         }
         else
         {
@@ -118,6 +141,10 @@ public sealed class ReminderEngineCore
         {
             Phase = ReminderPhase.Timing;
             NextReminderAt = ScheduleCalculator.DeferIfInLunch(now.Add(_pauseRemaining), _cfg);
+        }
+        else if (_pausedFrom == ReminderPhase.Reminded)
+        {
+            Phase = ReminderPhase.Reminded;
         }
         else
         {
