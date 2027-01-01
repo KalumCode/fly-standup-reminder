@@ -6,6 +6,12 @@
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>..\..\assets\icons\app.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 内嵌应用图标，供托盘运行时加载（同 ApplicationIcon 源文件） -->
+    <EmbeddedResource Include="..\..\assets\icons\app.ico" Link="app.ico" />
+  </ItemGroup>
 
 </Project>

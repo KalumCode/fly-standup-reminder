@@ -9,6 +9,7 @@ public sealed class TrayController : ApplicationContext
     private readonly RunLogger _logger = new(Program.BaseDir);
     private readonly ReminderEngineCore _engine;
     private readonly NotifyIcon _tray;
+    private readonly Icon _appIcon;
     private readonly System.Windows.Forms.Timer _tick;
     private readonly ToolStripMenuItem _pauseItem = new("暂停");
     private readonly ToolStripMenuItem _startupItem = new("开机自启") { Checked = false };
@@ -35,9 +36,11 @@ public sealed class TrayController : ApplicationContext
         var exitItem = new ToolStripMenuItem("立即退出");
         exitItem.Click += (_, _) => ExitApplication();
 
+        _appIcon = LoadAppIcon();
+
         _tray = new NotifyIcon
         {
-            Icon = SystemIcons.Application,
+            Icon = _appIcon,
             Visible = true,
             Text = "桌面站立提醒",
             ContextMenuStrip = new ContextMenuStrip(),
@@ -66,6 +69,24 @@ public sealed class TrayController : ApplicationContext
         _tick.Start();
 
         _logger.Cleanup();
+    }
+
+    /// <summary>
+    /// 加载内嵌的应用图标（assets/icons/app.ico，随程序集嵌入）；
+    /// 加载失败回退系统默认图标，保证常驻工具不因图标问题中断启动。
+    /// </summary>
+    private static Icon LoadAppIcon()
+    {
+        try
+        {
+            var asm = typeof(TrayController).Assembly;
+            using var stream = asm.GetManifestResourceStream($"{asm.GetName().Name}.app.ico");
+            return stream is null ? SystemIcons.Application : new Icon(stream);
+        }
+        catch
+        {
+            return SystemIcons.Application;
+        }
     }
 
     private void OnRemindDue()
@@ -211,6 +232,7 @@ public sealed class TrayController : ApplicationContext
         _tick.Stop();
         _tray.Visible = false;
         _tray.Dispose();
+        _appIcon.Dispose();
         _form?.Close();
         Application.Exit();
     }
